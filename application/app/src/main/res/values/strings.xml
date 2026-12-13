@@ -266,10 +266,10 @@ Update the module to the build bundled with this app?</string>
     <string name="setup_save_zip">Save ZIP</string>
     <string name="setup_install_title">Module installation</string>
     <string name="setup_install_body">Tap “Install” to install the ZDT-D module from the app package. If an installer is detected (Magisk / KernelSU / APatch), installation will be automatic.</string>
-    <string name="setup_android_unsupported_fmt">Module installation requires Android 9 or newer. Current Android version: %1$s.</string>
-    <string name="setup_android_unofficial_hint">Android 9/10 are not officially supported. You will be asked to confirm before installing.</string>
+    <string name="setup_android_unsupported_fmt">Module installation requires Android 7.1 or newer. Current Android version: %1$s.</string>
+    <string name="setup_android_unofficial_hint">Android 7.1-10 are not officially supported. You will be asked to confirm before installing.</string>
     <string name="setup_android_unofficial_title">Unofficial Android version</string>
-    <string name="setup_android_unofficial_body">Official support starts with Android 11+. Android 9 and Android 10 have not been tested. Installation on these versions is at your own risk. If any problem occurs, responsibility is entirely on the user. Continue?</string>
+    <string name="setup_android_unofficial_body">Official support starts with Android 11+. Android 7.1-10 have not been tested. Installation on these versions is at your own risk. If any problem occurs, responsibility is entirely on the user. Continue?</string>
     <string name="setup_android_unofficial_decline">Decline</string>
     <string name="setup_android_unofficial_accept">Agree</string>
     <string name="setup_install_method">Install method:</string>

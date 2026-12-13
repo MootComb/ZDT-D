@@ -80,11 +80,11 @@ private fun isArm64OnlySupported(): Boolean {
 }
 
 private fun isModuleInstallOsSupported(): Boolean {
-  return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+  return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1
 }
 
 private fun needsUnofficialAndroidInstallWarning(): Boolean {
-  return Build.VERSION.SDK_INT in Build.VERSION_CODES.P until Build.VERSION_CODES.R
+  return Build.VERSION.SDK_INT in Build.VERSION_CODES.N_MR1 until Build.VERSION_CODES.R
 }
 
 @Composable

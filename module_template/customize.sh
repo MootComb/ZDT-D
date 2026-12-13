@@ -50,13 +50,13 @@ fail() {
 }
 
 ################################################################################
-# Pre-checks: Android 9+ (SDK >= 28) and supported ARM ABI
+# Pre-checks: Android 7.1+ (SDK >= 25) and supported ARM ABI
 ################################################################################
 zdt_progress 65 "Running module pre-checks"
 hr
 sec "Magisk Module Pre-checks"
 ui_print "## Requirements:"
-ui_print "## - Android 9+ (SDK >= 28)"
+ui_print "## - Android 7.1+ (SDK >= 25)"
 ui_print "## - Officially supported: Android 11+ (SDK >= 30)"
 ui_print "## - arm64-v8a / armeabi-v7a"
 hr
@@ -141,14 +141,14 @@ ui_print "## - Android: ${REL:-unknown}"
 ui_print "## - SDK:     $SDK"
 hr
 
-if [ "$SDK" -lt 28 ]; then
+if [ "$SDK" -lt 25 ]; then
   [ -n "$REL" ] || REL="unknown"
-  fail "Android 9+ required. Detected Android $REL (SDK $SDK)."
+  fail "Android 7.1+ required. Detected Android $REL (SDK $SDK)."
 elif [ "$SDK" -lt 30 ]; then
   warn "Android $REL (SDK $SDK) detected."
   warn "This Android version is allowed, but not officially tested."
   warn "Official support starts from Android 11+ (SDK >= 30)."
-  warn "If something does not work on Android 9/10, it is at the user's own risk."
+  warn "If something does not work on Android 7.1/8/9/10, it is at the user's own risk."
 else
   ok "Android version is supported (SDK >= 30)"
 fi

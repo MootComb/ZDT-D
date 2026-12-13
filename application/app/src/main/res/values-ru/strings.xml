@@ -587,10 +587,10 @@
     <string name="setup_save_zip">Сохранить ZIP</string>
     <string name="setup_install_title">Установка модуля</string>
     <string name="setup_install_body">Нажмите «Установить», чтобы установить модуль ZDT-D из встроенного пакета приложения. Если обнаружен установщик (Magisk / KernelSU / APatch), установка пройдёт автоматически.</string>
-    <string name="setup_android_unsupported_fmt">Для установки модуля нужен Android 9 или новее. Текущая версия Android: %1$s.</string>
-    <string name="setup_android_unofficial_hint">Android 9/10 официально не поддерживаются. Перед установкой потребуется подтверждение.</string>
+    <string name="setup_android_unsupported_fmt">Для установки модуля нужен Android 7.1 или новее. Текущая версия Android: %1$s.</string>
+    <string name="setup_android_unofficial_hint">Android 7.1-10 официально не поддерживаются. Перед установкой потребуется подтверждение.</string>
     <string name="setup_android_unofficial_title">Версия Android не поддерживается официально</string>
-    <string name="setup_android_unofficial_body">Официальная поддержка начинается с Android 11+. Android 9 и Android 10 не проверялись. Установка на этих версиях выполняется на ваш риск. Если возникнут какие-либо проблемы, ответственность полностью на стороне пользователя. Продолжить?</string>
+    <string name="setup_android_unofficial_body">Официальная поддержка начинается с Android 11+. Android 7.1-10 не проверялись. Установка на этих версиях выполняется на ваш риск. Если возникнут какие-либо проблемы, ответственность полностью на стороне пользователя. Продолжить?</string>
     <string name="setup_android_unofficial_decline">Отказаться</string>
     <string name="setup_android_unofficial_accept">Согласиться</string>
     <string name="setup_install_method">Метод установки:</string>
