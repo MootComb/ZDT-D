@@ -3630,6 +3630,8 @@ jobs:
 
           echo "=== Fetch zapret $ZAPRET_REF ==="
           git clone --depth 1 --branch "$ZAPRET_REF" https://github.com/bol-van/zapret.git "$SRC/zapret"
+          echo "=== Patch zapret: ignore EINVAL from nfq_unbind_pf ==="
+          patch -p1 -d "$SRC/zapret" -i "$PWD/scripts/ci/zapret-ignore-einval-unbind.patch"
           ZAPRET_COMMIT="$(git -C "$SRC/zapret" rev-parse HEAD)"
           echo "$ZAPRET_REF" | tee "$ARTIFACT_DIR/zapret.ref"
           echo "$ZAPRET_COMMIT" | tee "$ARTIFACT_DIR/zapret.commit"
@@ -3902,6 +3904,8 @@ jobs:
           ZAPRET2_COMMIT="$(git -C "$SRC/zapret2" rev-parse HEAD)"
           echo "$ZAPRET2_REF" | tee "$ARTIFACT_DIR/zapret2.ref"
           echo "$ZAPRET2_COMMIT" | tee "$ARTIFACT_DIR/zapret2.commit"
+          echo "=== Patch zapret2: ignore EINVAL from nfq_unbind_pf ==="
+          patch -p1 -d "$SRC/zapret2" -i "$PWD/scripts/ci/zapret2-ignore-einval-unbind.patch"
 
           echo "=== Collect zapret2 Lua scripts from the same source checkout ==="
           test -d "$SRC/zapret2/lua" || { echo "::error::zapret2 lua directory not found"; exit 1; }

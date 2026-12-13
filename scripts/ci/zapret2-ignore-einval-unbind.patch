@@ -1,0 +1,20 @@
+--- a/nfq2/nfqws.c
++++ b/nfq2/nfqws.c
+@@ -367,7 +367,7 @@
+ 	// old kernels seem to require both binds to ipv4 and ipv6. may not work without unbind
+ 
+ 	DLOG_CONDUP("unbinding existing nf_queue handler for AF_INET (if any)\n");
+-	if (nfq_unbind_pf(*h, AF_INET) < 0) {
++	if (nfq_unbind_pf(*h, AF_INET) < 0 && errno != EINVAL) {
+ 		DLOG_PERROR("nfq_unbind_pf(AF_INET)");
+ 		goto exiterr;
+ 	}
+@@ -379,7 +379,7 @@
+ 	}
+ 
+ 	DLOG_CONDUP("unbinding existing nf_queue handler for AF_INET6 (if any)\n");
+-	if (nfq_unbind_pf(*h, AF_INET6) < 0) {
++	if (nfq_unbind_pf(*h, AF_INET6) < 0 && errno != EINVAL) {
+ 		DLOG_PERROR("nfq_unbind_pf(AF_INET6)");
+ 	}
+ 
