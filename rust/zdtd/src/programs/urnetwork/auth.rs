@@ -12,16 +12,43 @@ use std::{
 
 use super::model::URNETWORK_ROOT;
 
-const AUTH_ORIGIN: &str = "https://api.bringyour.com";
+pub(super) const AUTH_ORIGIN: &str = "https://api.bringyour.com";
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn state_dir() -> PathBuf {
+    Path::new(URNETWORK_ROOT).join("account")
+}
+
+fn legacy_state_dir() -> PathBuf {
     Path::new(URNETWORK_ROOT).join("state")
+}
+
+/// Move the account file from the old `state/` layout into `account/`.
+/// The legacy file is removed only after the private copy is in place.
+fn migrate_legacy_token(dir: &Path) {
+    let legacy = legacy_state_dir().join("jwt");
+    let target = dir.join("jwt");
+    if target.exists() || !legacy.is_file() {
+        return;
+    }
+    let Ok(meta) = fs::symlink_metadata(&legacy) else { return };
+    if meta.uid() != 0 || meta.mode() & 0o077 != 0 || meta.len() > MAX_RESPONSE_BYTES {
+        return;
+    }
+    DirBuilder::new().recursive(true).mode(0o700).create(dir).ok();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).ok();
+    if fs::copy(&legacy, &target).is_ok() {
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).ok();
+        let _ = fs::remove_file(&legacy);
+    } else {
+        let _ = fs::remove_file(&target);
+    }
 }
 
 pub(super) fn network_token() -> Option<String> {
     let dir = state_dir();
+    migrate_legacy_token(&dir);
     let path = dir.join("jwt");
     let dir_meta = fs::symlink_metadata(dir).ok()?;
     let token_meta = fs::symlink_metadata(&path).ok()?;
@@ -39,6 +66,27 @@ pub(super) fn network_token() -> Option<String> {
 
 pub(crate) fn is_authorized() -> bool {
     network_token().is_some()
+}
+
+/// Remove the stored token (current and legacy layouts). The official client
+/// also signs the session out server-side; the CLI stack has no such endpoint,
+/// so dropping the local token is the supported path here.
+pub(crate) fn sign_out() -> Result<()> {
+    let current = state_dir().join("jwt");
+    let legacy = legacy_state_dir().join("jwt");
+    let mut removed = false;
+    if current.is_file() {
+        fs::remove_file(&current).context("remove URnetwork token")?;
+        removed = true;
+    }
+    if legacy.is_file() {
+        let _ = fs::remove_file(&legacy);
+        removed = true;
+    }
+    if !removed {
+        bail!("URnetwork is not signed in");
+    }
+    Ok(())
 }
 
 fn valid_token(token: &str, now: u64) -> bool {
@@ -90,11 +138,7 @@ fn validate_email(email: &str) -> Result<&str> {
 }
 
 fn request(action: &str, payload: Value) -> Result<Value> {
-    let response = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?
+    let response = super::http::api_client(Duration::from_secs(12))?
         .post(format!("{AUTH_ORIGIN}/auth/{action}"))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(payload.to_string())

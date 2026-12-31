@@ -78,6 +78,7 @@ fail_code() {
 
 ZYGISK_MARKER="/data/adb/ZDT-D/zygisk"
 ZDTD_COMPONENTS_FILE="/data/adb/ZDT-D/components"
+ZDT_PRESERVE_WORKING_FLAG="/data/adb/ZDT-D/preserve-working-folder"
 
 if [ -f "$ZYGISK_MARKER" ]; then
   MAGISK_CODE="$(num_or_zero "${MAGISK_VER_CODE:-0}")"
@@ -263,10 +264,6 @@ if [ -f "$ZDTD_COMPONENTS_FILE" ]; then
   fi
 fi
 if [ "$ZDT_BIN_ARCH" = "arm64-v8a" ] && zdt_component_selected "urnetwork"; then
-  OLD_URNETWORK_DIR="$OLD_MODULE_DIR/working_folder/urnetwork"
-  if [ -d "$OLD_URNETWORK_DIR" ] && [ ! "$OLD_MODULE_DIR" -ef "$MODDIR" ]; then
-    mkdir -p "$MODDIR/working_folder" && cp -a "$OLD_URNETWORK_DIR" "$MODDIR/working_folder/" || fail "Unable to preserve URnetwork settings and state"
-  fi
   # Prefer the newly packaged pair. The old pair is a fallback only when the
   # archive does not contain both binaries, never an override for new files.
   if [ ! -f "$ARCH_BINDIR/proxy-socks" ] || [ ! -f "$ARCH_BINDIR/urnetwork-provider" ]; then
@@ -274,6 +271,31 @@ if [ "$ZDT_BIN_ARCH" = "arm64-v8a" ] && zdt_component_selected "urnetwork"; then
       cp -pf "$OLD_MODULE_BIN/proxy-socks" "$OLD_MODULE_BIN/urnetwork-provider" "$PRESERVE_DIR/" || fail "Unable to snapshot URnetwork binaries"
     fi
   fi
+fi
+
+# Optional full settings transfer. Off by default; the Android app writes the
+# flag before asking a root manager to install the update. When enabled, the
+# new module starts from an empty working_folder and receives the old one as-is.
+if [ -f "$ZDT_PRESERVE_WORKING_FLAG" ] && grep -Fxq "1" "$ZDT_PRESERVE_WORKING_FLAG" 2>/dev/null; then
+  OLD_WORKING_DIR="$OLD_MODULE_DIR/working_folder"
+  NEW_WORKING_DIR="$MODDIR/working_folder"
+  if [ -d "$OLD_WORKING_DIR" ] && [ ! "$OLD_MODULE_DIR" -ef "$MODDIR" ]; then
+    rm -rf "$NEW_WORKING_DIR" 2>/dev/null || fail "Unable to clear the new working folder"
+    mkdir -p "$NEW_WORKING_DIR" || fail "Unable to create the new working folder"
+    cp -a "$OLD_WORKING_DIR/." "$NEW_WORKING_DIR/" || fail "Unable to transfer the previous working folder"
+    ui_print "- Transferred settings from the previous module"
+  fi
+fi
+
+# URnetwork keeps the same normalized working layout as the other tools:
+# config (settings), account (sign-in), profile/main, app lists and logs.
+if zdt_component_selected "urnetwork"; then
+  URNETWORK_WORKDIR="$MODDIR/working_folder/urnetwork"
+  mkdir -p "$URNETWORK_WORKDIR/config" "$URNETWORK_WORKDIR/account" \
+    "$URNETWORK_WORKDIR/profile/main" "$URNETWORK_WORKDIR/app/uid" \
+    "$URNETWORK_WORKDIR/app/out" "$URNETWORK_WORKDIR/log" 2>/dev/null \
+    || fail "Unable to create URnetwork working directories"
+  chmod 700 "$URNETWORK_WORKDIR/account" 2>/dev/null || true
 fi
 
 rm -rf "$BINDIR" 2>/dev/null || true

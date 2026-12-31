@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    # Full builds are release builds: they run only when the version changes.
+    # Ordinary pushes are handled by fast-build.yml.
+    paths:
+      - module.prop
   workflow_dispatch:
     inputs:
       build_type:
@@ -5274,9 +5278,21 @@ jobs:
 
       - name: Build URnetwork binaries for Android arm64
         env:
+          # sn main pins go 1.27.5 in its go.mod; GOTOOLCHAIN=local builds with
+          # exactly the toolchain set up for this job.
           GOTOOLCHAIN: local
         run: |
           set -euo pipefail
+          # The sn module requires go >= 1.27.5 while the global GO_VERSION is
+          # older: fetch exactly that toolchain once and put it first in PATH.
+          if ! "$HOME/go-toolchain-1.27.5/go/bin/go" version 2>/dev/null | grep -q go1.27.5; then
+            rm -rf "$HOME/go-toolchain-1.27.5"
+            mkdir -p "$HOME/go-toolchain-1.27.5"
+            curl -sSfL -o /tmp/go1.27.5.tgz https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+            tar -xzf /tmp/go1.27.5.tgz -C "$HOME/go-toolchain-1.27.5"
+          fi
+          export PATH="$HOME/go-toolchain-1.27.5/go/bin:$PATH"
+          go version
           WORK="$PWD/out/build/urnetwork-arm64"
           SRC="$WORK/src"
           ARTIFACT_DIR="$PWD/out/artifacts/urnetwork/arm64"
@@ -5301,19 +5317,19 @@ jobs:
 
           # proxy/go.mod expects sibling checkouts. Keep their revisions in sync
           # (in particular, connect uses the carrier pacing API in this gVisor fork).
-          checkout_source proxy urnetwork/proxy fbed1c7a3c4f23effd349f353019e26654d30c69
-          checkout_source connect urnetwork/connect d8f5e84256d9bf392df780ae12d74a4d7c38a654
+          checkout_source proxy urnetwork/proxy 4ce10f487855f7ab3eca07b67b9aee575426e51e
+          checkout_source connect urnetwork/connect 187ec9136b56879552aa35e6ea8e79bb6aa0fa0f
           checkout_source userwireguard urnetwork/userwireguard 342f0aa665469b97e4e3373ff80b167920c015ce
-          checkout_source gvisor urnetwork/gvisor d53a537cf6f4e80b973421df2c54d3574afbcdce
-          checkout_source quic-go urnetwork/quic-go dea870c3e5e6f20e98f0ff2ba38c06d877d1e521
-          checkout_source glog urnetwork/glog e4773a4579a56a710f4a90b68580d2e82263b114
+          checkout_source gvisor urnetwork/gvisor 3fa0507dfd4b230df9b161fd52f23765f469c255
+          checkout_source quic-go urnetwork/quic-go 1b15d05629cdff535ad7dad2a8c0a4fc5414a847
+          checkout_source glog urnetwork/glog 6c0b43c96301719f5de7ab5b954b9c27935788c7
           checkout_source anet wlynxg/anet 839bc3a920f1b87dd3ce1386e425aa5ef2e69d24 # v0.0.5
-          checkout_source sn urfoundation/sn 4a9a2f897b170618ff7e921c3610f29127824b46
-          checkout_source sdk urnetwork/sdk f356f8503f4903cdaec0f702a0b7783dbf852073
+          checkout_source sn urfoundation/sn 5cf31f12feebddbbdaacb4ceac0022a253bb28a3
+          checkout_source sdk urnetwork/sdk 320f62edfb967f70a8d5221415492ffed7c09bb6
           # The provider build does not need the server's simulation data.
-          checkout_source server urnetwork/server d2d7231872f721773b1f19db2d0018edbe627bba connect/sim-latency
-          checkout_source warp urnetwork/warp d526a68fe37200a954891b9db81fabdea83dc0ed
-          checkout_source goidenticons urnetwork/goidenticons 31288024c2457a39d37cad58d3749fd8f6df1aa6
+          checkout_source server urnetwork/server 7bdb24675cf03ee646062783c8cd9bbfbaa87fe3 connect/sim-latency
+          checkout_source warp urnetwork/warp 54bc3eb67ad316cee3827ff70cb943a4147665b7
+          checkout_source goidenticons urnetwork/goidenticons 5cba223fd3e379cbce0174bae42a1c1bd24c0c5c
 
           # Use anet's existing caches as local variables instead of linking private Go symbols.
           git -C "$SRC/anet" apply "$ANET_PATCH"
@@ -5321,6 +5337,12 @@ jobs:
           git -C "$SRC/sdk" apply "$PWD/scripts/ci/urnetwork-sdk-android.patch"
           # The optional provider status listener must never bind to the network.
           git -C "$SRC/sn" apply "$PWD/scripts/ci/urnetwork-provider-status.patch"
+          # Headless proxy-socks must fall back to best-available exits instead of
+          # printing a location list and refusing to start.
+          git -C "$SRC/proxy" apply "$PWD/scripts/ci/urnetwork-proxy-best-available.patch"
+          # The client's own api/platform bootstrap must be able to leave through a
+          # user-supplied socks5 outbound on networks where the api is blocked.
+          git -C "$SRC/proxy" apply "$PWD/scripts/ci/urnetwork-proxy-api-outbound.patch"
 
           test -n "${CC:-}" || { echo "::error::CC is not configured for proxy-socks cgo"; exit 1; }
           "$CC" --version | head -1
@@ -7456,6 +7478,92 @@ jobs:
               echo "Stable non-root upload attempts: \`${STABLE_NONROOT_UPLOAD_ATTEMPTS}\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write tool source manifest
+        env:
+          GO_VERSION: ${{ env.GO_VERSION }}
+          NDK_VERSION: ${{ env.NDK_VERSION }}
+          NATIVE_NDK_VERSION: ${{ env.NATIVE_NDK_VERSION }}
+          AMNEZIAWG_GO_REF: ${{ env.AMNEZIAWG_GO_REF }}
+          AMNEZIAWG_TOOLS_REF: ${{ env.AMNEZIAWG_TOOLS_REF }}
+          WIREPROXY_REF: ${{ env.WIREPROXY_REF }}
+          TUN2SOCKS_REF: ${{ env.TUN2SOCKS_REF }}
+          MIHOMO_REF: ${{ env.MIHOMO_REF }}
+          SING_BOX_REF: ${{ env.SING_BOX_REF }}
+          SING_BOX_LX_REF: ${{ env.SING_BOX_LX_REF }}
+          HYSTERIA_REF: ${{ env.HYSTERIA_REF }}
+          BYEDPI_REF: ${{ env.BYEDPI_REF }}
+          DNSCRYPT_PROXY_REF: ${{ env.DNSCRYPT_PROXY_REF }}
+          MIERU_REF: ${{ env.MIERU_REF }}
+          OPERA_PROXY_REF: ${{ env.OPERA_PROXY_REF }}
+          DPITUNNEL_REF: ${{ env.DPITUNNEL_REF }}
+          TOR_REF: ${{ env.TOR_REF }}
+          LYREBIRD_REF: ${{ env.LYREBIRD_REF }}
+          TG_WS_PROXY_REF: ${{ env.TG_WS_PROXY_REF }}
+          HEV_SOCKS5_TUNNEL_REF: ${{ env.HEV_SOCKS5_TUNNEL_REF }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          tools = [
+            ("amneziawg-go", "https://github.com/amnezia-vpn/amneziawg-go.git", "AMNEZIAWG_GO_REF"),
+            ("amneziawg-tools", "https://github.com/amnezia-vpn/amneziawg-tools.git", "AMNEZIAWG_TOOLS_REF"),
+            ("wireproxy", "https://github.com/windtf/wireproxy.git", "WIREPROXY_REF"),
+            ("tun2socks", "https://github.com/xjasonlyu/tun2socks.git", "TUN2SOCKS_REF"),
+            ("mihomo", "https://github.com/MetaCubeX/mihomo.git", "MIHOMO_REF"),
+            ("sing-box", "https://github.com/SagerNet/sing-box.git", "SING_BOX_REF"),
+            ("sing-box-lx", "https://github.com/Leadaxe/sing-box-lx.git", "SING_BOX_LX_REF"),
+            ("hysteria2", "https://github.com/apernet/hysteria.git", "HYSTERIA_REF"),
+            ("byedpi", "https://github.com/hufrea/byedpi.git", "BYEDPI_REF"),
+            ("dnscrypt-proxy", "https://github.com/DNSCrypt/dnscrypt-proxy.git", "DNSCRYPT_PROXY_REF"),
+            ("mieru", "https://github.com/enfein/mieru.git", "MIERU_REF"),
+            ("opera-proxy", "https://github.com/Alexey71/opera-proxy.git", "OPERA_PROXY_REF"),
+            ("dpitunnel", "https://github.com/nomoresat/DPITunnel-cli.git", "DPITUNNEL_REF"),
+            ("tor", "https://gitlab.torproject.org/tpo/core/tor.git", "TOR_REF"),
+            ("lyrebird", "https://github.com/ProducerIsGreat/lyrebird.git", "LYREBIRD_REF"),
+            ("tg-ws-proxy", "https://github.com/valnesfjord/tg-ws-proxy-rs.git", "TG_WS_PROXY_REF"),
+            ("hev-socks5-tunnel", "https://github.com/heiher/hev-socks5-tunnel.git", "HEV_SOCKS5_TUNNEL_REF"),
+          ]
+
+          def resolve(url, ref):
+            try:
+              out = subprocess.check_output(["git", "ls-remote", url, ref], text=True, timeout=60)
+            except Exception:
+              return None
+            for line in out.splitlines():
+              parts = line.split("\t", 1)
+              if len(parts) != 2:
+                continue
+              sha, name = parts
+              if name in ("refs/tags/" + ref, "refs/heads/" + ref, "refs/tags/" + ref + "^{}"):
+                return sha
+            return None
+
+          entries = {}
+          for name, url, env_name in tools:
+            ref = os.environ.get(env_name, "")
+            entries[name] = {"ref": ref, "commit": resolve(url, ref) if ref else None}
+
+          manifest = {
+            "schema": 1,
+            "go": os.environ.get("GO_VERSION", ""),
+            "ndk": os.environ.get("NDK_VERSION", ""),
+            "native_ndk": os.environ.get("NATIVE_NDK_VERSION", ""),
+            "tools": entries,
+          }
+          os.makedirs("out/technical", exist_ok=True)
+          with open("out/technical/tool-sources.json", "w") as f:
+            json.dump(manifest, f, indent=2, sort_keys=True)
+          print("tool source manifest written")
+          PY
+
+      - name: Upload tool source manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s out/technical/tool-sources.json || { echo "::error::tool source manifest missing"; exit 1; }
+          gh release upload Technical_Assets out/technical/tool-sources.json#tool-sources.json --clobber
 
       - name: Publish ready status
         continue-on-error: true

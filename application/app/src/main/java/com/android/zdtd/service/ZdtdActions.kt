@@ -20,6 +20,8 @@ interface ZdtdActions {
   fun refreshInstallConflicts()
   fun setInstallConflictMarked(modulePath: String, checked: Boolean)
   fun refreshZygiskInstallMarker()
+  fun refreshPreserveWorkingFolder()
+  fun setPreserveWorkingFolder(enabled: Boolean)
   fun refreshInstallComponentSelection()
   fun setInstallComponentSelected(componentId: String, selected: Boolean)
   fun requestSetInstallZygisk(enabled: Boolean)
@@ -269,6 +271,7 @@ interface ZdtdActions {
 
   fun loadJsonData(path: String, onDone: (JSONObject?) -> Unit)
   fun saveJsonData(path: String, obj: JSONObject, onDone: (Boolean) -> Unit)
+  fun saveJsonResult(path: String, obj: JSONObject, onDone: (JSONObject) -> Unit)
   fun postJsonData(path: String, obj: JSONObject = JSONObject(), onDone: (Boolean) -> Unit = {})
   fun postJsonResult(path: String, obj: JSONObject = JSONObject(), onDone: (JSONObject?) -> Unit)
   fun deleteJsonPath(path: String, onDone: (Boolean) -> Unit = {})

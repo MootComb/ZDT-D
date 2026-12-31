@@ -56,6 +56,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -111,6 +112,7 @@ private const val FULL_ROOT_APK_ASSET_NAME = "app-release.apk"
 private const val SERVICE_FULL_ROOT_APK_ASSET_NAME = "ZDT-D-service-build.apk"
 private const val MAX_FULL_ROOT_APK_BYTES = 1024L * 1024L * 1024L
 private const val MAX_ONLINE_MODULE_BYTES = 1024L * 1024L * 1024L
+private const val PRESERVE_WORKING_FLAG_PATH = "/data/adb/ZDT-D/preserve-working-folder"
 
 enum class RootState {
   CHECKING,
@@ -176,10 +178,11 @@ data class SetupUiState(
   val preInstallWarning: String? = null,
   val installConflicts: List<InstallConflictUi> = emptyList(),
   val installZygiskRequested: Boolean = false,
+  /** Module script transfers the whole working_folder to the new version when enabled. */
+  val preserveWorkingFolder: Boolean = false,
   /** Online distribution only: logical tools selected for the initial module install. */
   val installComponentsResolved: Boolean = false,
   val installSelectedComponents: Set<String> = emptySet(),
-  val retainUrnetworkOnInstall: Boolean = false,
   val showZygiskInstallConfirm: Boolean = false,
   val showKsuApatchZygiskWarning: Boolean = false,
   val showZygiskInstallRecoveryDialog: Boolean = false,
@@ -497,6 +500,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), ZdtdActions {
     if (p == "/api/blockedquic/apps" || p == "/api/proxyinfo/apps") return false
     if (p == "/api/programs/tor/apps") return true
     if (p.startsWith("/api/programs/operaproxy/apps/")) return true
+    if (p.startsWith("/api/programs/urnetwork/apps/")) return true
     return Regex("^/api/programs/[^/]+/profiles/[^/]+/apps/[^/]+$").matches(p)
   }
 
@@ -2148,7 +2152,17 @@ private fun clearDownloadedUpdateApk() {
         waitForStartupElapsed(startupStartedAt, timingPlan.connectingEndMs)
         if (!isActive) return@launchIO
         setStartupStage(StartupStage.LOADING_STATUS)
+        // Load the data the interface opens onto while the "initializing"
+        // stage is showing, and keep that stage until the fetches actually
+        // finish. Completing on the stage timer alone left the "loaded"
+        // indicator ahead of the data: on slow devices the first program
+        // screen opened before the programs list and daemon settings arrived.
+        val programsLoad = launch { refreshProgramsNow(force = false) }
+        val settingsLoad = launch { runCatching { refreshDaemonSettingsNow() } }
         waitForStartupElapsed(startupStartedAt, loadingStageStartAt)
+        if (!isActive) return@launchIO
+        programsLoad.join()
+        settingsLoad.join()
         if (!isActive) return@launchIO
         finishStartupHandshake()
         return@launchIO
@@ -2288,6 +2302,42 @@ private fun clearDownloadedUpdateApk() {
     }
   }
 
+  private fun hasInstalledModuleForSettings(): Boolean =
+    _setup.value.installedVersionName.isNotBlank() || _setup.value.installedVersionCode != null
+
+  override fun refreshPreserveWorkingFolder() {
+    if (_rootState.value != RootState.GRANTED) {
+      _setup.update { it.copy(preserveWorkingFolder = false) }
+      return
+    }
+    if (!hasInstalledModuleForSettings()) {
+      // First install: the transfer card is irrelevant and a stale flag must not survive.
+      _setup.update { it.copy(preserveWorkingFolder = false) }
+      launchIO {
+        runCatching { root.execRootSh("rm -f $PRESERVE_WORKING_FLAG_PATH 2>/dev/null || true") }
+      }
+      return
+    }
+    launchIO {
+      val raw = runCatching { root.readTextFile(PRESERVE_WORKING_FLAG_PATH) }.getOrDefault("")
+      val enabled = raw.trim() == "1"
+      _setup.update { it.copy(preserveWorkingFolder = enabled) }
+    }
+  }
+
+  override fun setPreserveWorkingFolder(enabled: Boolean) {
+    if (_rootState.value != RootState.GRANTED || _setup.value.installing || !hasInstalledModuleForSettings()) return
+    launchIO {
+      val ok = runCatching { root.writeTextFile(PRESERVE_WORKING_FLAG_PATH, if (enabled) "1" else "0") }
+        .getOrDefault(false)
+      if (!ok) {
+        log("ERR", "unable to save preserve-working-folder flag")
+      } else {
+        _setup.update { it.copy(preserveWorkingFolder = enabled) }
+      }
+    }
+  }
+
   override fun requestSetInstallZygisk(enabled: Boolean) {
     if (_rootState.value != RootState.GRANTED || _setup.value.installing) return
     if (enabled) {
@@ -2326,18 +2376,10 @@ private fun clearDownloadedUpdateApk() {
     return installed
   }
 
-  private fun shouldRetainUrnetworkOnInstall(): Boolean {
-    val spec = RootBinaryComponentCatalog.urnetwork
-    return spec.supportsDevice() && (rootBinaryComponentRepository.isInstalled(spec) ||
-      root.readEnabledFlag("/data/adb/modules/ZDT-D/working_folder/urnetwork/active.json") == true)
-  }
-
-  private fun moduleSelectionWithUrnetwork(selected: Set<String>, retain: Boolean): Set<String> =
+  private fun moduleSelectionWithUrnetwork(selected: Set<String>): Set<String> =
     selectUrnetworkForModuleInstall(
       selected = selected,
       supportsArm64 = RootBinaryComponentCatalog.urnetwork.supportsDevice(),
-      isRussian = AppLanguageSupport.isRussianAppLanguage(root.getAppLanguageMode(), ctx.resources.configuration),
-      retain = retain,
     )
 
   override fun refreshInstallComponentSelection() {
@@ -2352,15 +2394,13 @@ private fun clearDownloadedUpdateApk() {
     }
     if (_rootState.value != RootState.GRANTED) return
     launchIO {
-      val retainUrnetwork = shouldRetainUrnetworkOnInstall()
       val saved = runCatching { componentSelectionStore.read() }.getOrNull()
       val selected = (saved ?: inferInstalledModuleComponents())
         .intersect(ComponentSelectionStore.allowedStateIds)
       _setup.update {
         it.copy(
           installComponentsResolved = true,
-          installSelectedComponents = moduleSelectionWithUrnetwork(selected, retainUrnetwork),
-          retainUrnetworkOnInstall = retainUrnetwork,
+          installSelectedComponents = moduleSelectionWithUrnetwork(selected),
         )
       }
     }
@@ -2369,7 +2409,6 @@ private fun clearDownloadedUpdateApk() {
   override fun setInstallComponentSelected(componentId: String, selected: Boolean) {
     if (!isOnlineModuleDistribution() || _rootState.value != RootState.GRANTED || _setup.value.installing) return
     if (componentId !in ComponentSelectionStore.allowedStateIds) return
-    if (componentId == RootBinaryComponentCatalog.urnetwork.id && _setup.value.retainUrnetworkOnInstall) return
     val previous = if (_setup.value.installComponentsResolved) {
       _setup.value.installSelectedComponents
     } else {
@@ -2411,6 +2450,10 @@ private fun clearDownloadedUpdateApk() {
 
     if (_setup.value.installing) return
     launchIO {
+      if (!hasInstalledModuleForSettings()) {
+        // A fresh install must never inherit a transfer flag from a removed module.
+        runCatching { root.execRootSh("rm -f $PRESERVE_WORKING_FLAG_PATH 2>/dev/null || true") }
+      }
       val selected = if (isOnlineModuleDistribution()) {
         if (_setup.value.installComponentsResolved) {
           _setup.value.installSelectedComponents.intersect(ComponentSelectionStore.allowedStateIds)
@@ -2423,7 +2466,7 @@ private fun clearDownloadedUpdateApk() {
       }
       val selectionSaved = componentSelectionMutex.withLock {
         componentSelectionStore.writeModuleSelection(
-          moduleSelectionWithUrnetwork(selected, shouldRetainUrnetworkOnInstall())
+          moduleSelectionWithUrnetwork(selected)
         )
       }
       if (!selectionSaved) {
@@ -8262,6 +8305,19 @@ private fun shQuote(s: String): String {
     }
   }
 
+  override fun saveJsonResult(path: String, obj: JSONObject, onDone: (JSONObject) -> Unit) {
+    launchIO {
+      val result = runCatching { api.putJsonResult(path, obj) }.getOrElse { error ->
+        JSONObject().put("ok", false).put("error", error.message ?: "")
+      }
+      if (!result.optBoolean("ok")) {
+        val detail = result.optString("error").trim()
+        log("ERR", if (detail.isBlank()) "$path: save failed" else "$path: save failed — $detail")
+      }
+      withContext(Dispatchers.Main.immediate) { onDone(result) }
+    }
+  }
+
   override fun postJsonData(path: String, obj: JSONObject, onDone: (Boolean) -> Unit) {
     launchIO {
       val result = runCatching { api.postJsonData(path, obj) }
@@ -8515,7 +8571,7 @@ override fun applyStrategicVariant(programId: String, profile: String, file: Str
     val wireproxyProfiles = fetchHotspotWireproxyProfiles()
     val programs = runCatching { api.getPrograms() }.getOrDefault(emptyList())
     val energySaver = fetchEnergySaverState()
-    val proxyIds = setOf("operaproxy", "singbox", "sing-box", "singbox-lx", "sing-box-lx", "wireproxy")
+    val proxyIds = setOf("operaproxy", "urnetwork", "singbox", "sing-box", "singbox-lx", "sing-box-lx", "wireproxy")
     val vpnIds = setOf("openvpn", "amneziawg", "mihomo", "mieru")
     val proxyPrograms = programs.filter { it.id in proxyIds || (it.id == "sing-box") }
     val vpnPrograms = programs.filter { it.id in vpnIds }
@@ -8636,7 +8692,7 @@ override fun applyStrategicVariant(programId: String, profile: String, file: Str
             if (singboxLxProfiles != null) next = next.copy(hotspotSingboxLxProfiles = singboxLxProfiles)
             if (wireproxyProfiles != null) next = next.copy(hotspotWireproxyProfiles = wireproxyProfiles)
             if (programs != null) {
-              val proxyIds = setOf("operaproxy", "singbox", "sing-box", "singbox-lx", "sing-box-lx", "wireproxy")
+              val proxyIds = setOf("operaproxy", "urnetwork", "singbox", "sing-box", "singbox-lx", "sing-box-lx", "wireproxy")
               val vpnIds = setOf("openvpn", "amneziawg", "mihomo", "mieru")
               next = next.copy(
                 hotspotProxyPrograms = programs.filter { it.id in proxyIds },

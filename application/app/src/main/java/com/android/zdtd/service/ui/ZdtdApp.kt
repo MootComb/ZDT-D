@@ -37,6 +37,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -185,6 +186,9 @@ fun ZdtdApp(
         onRefreshConflicts = actions::refreshInstallConflicts,
         onToggleConflictRemove = actions::setInstallConflictMarked,
         onRefreshZygiskInstallMarker = actions::refreshZygiskInstallMarker,
+        onRefreshPreserveWorkingFolder = actions::refreshPreserveWorkingFolder,
+        preserveWorkingFolder = setup.preserveWorkingFolder,
+        onTogglePreserveWorkingFolder = actions::setPreserveWorkingFolder,
         onRefreshInstallComponents = actions::refreshInstallComponentSelection,
         onToggleInstallComponent = actions::setInstallComponentSelected,
         onToggleZygiskInstall = actions::requestSetInstallZygisk,
@@ -1057,26 +1061,31 @@ private fun SeasonalAppTitle(
     modifier = modifier.then(clickableModifier),
     contentAlignment = Alignment.CenterStart,
   ) {
-    Box(modifier = Modifier.wrapContentSize()) {
+    Box(
+      // CenterStart keeps the title line vertically centered in the wrap box:
+      // the hat child is taller than the text, and without an alignment the
+      // letters would ride to the top of it.
+      modifier = Modifier.wrapContentSize(),
+      contentAlignment = Alignment.CenterStart,
+    ) {
+      val baseStyle = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
+      val baseSpacing = if (compact) 1.5.sp else 1.6.sp
       Text(
         text = title,
-        letterSpacing = if (compact) 1.5.sp else 1.6.sp,
-        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+        letterSpacing = baseSpacing,
+        style = baseStyle,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       if (isHome && christmasActive) {
-        // The hat has white trim and a white pompom. On the light theme those parts
-        // disappear against the white top card, so add a small dimming disc behind it.
-        val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        // The card's winter tint covers the hat's white trim on the light
+        // theme, so the hat needs no separate disc or ring.
         Box(
           modifier = Modifier
             .align(Alignment.TopEnd)
             .offset(x = 8.dp, y = if (compact) (-8).dp else (-9).dp)
-            .size(if (compact) 30.dp else 33.dp)
-            .clip(CircleShape)
-            .background(if (lightTheme) Color.Black.copy(alpha = 0.12f) else Color.Transparent),
+            .size(if (compact) 30.dp else 33.dp),
           contentAlignment = Alignment.Center,
         ) {
           Image(
@@ -2324,6 +2333,26 @@ private fun FloatingTopBarCard(
     )
     val expandRange = (maxWidth - 58.dp).coerceAtLeast(1.dp)
     val expandProgress = ((cardWidth - 58.dp) / expandRange).coerceIn(0f, 1f)
+    // The season lives on the card itself: a soft winter gradient and an
+    // ice-blue rim, fading in with the season. No separate plate behind the
+    // wordmark is needed on this backdrop.
+    val christmasActive = rememberChristmasSeasonActive()
+    val lightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val seasonalTint = christmasActive && lightTheme
+    val snowAlpha by animateFloatAsState(
+      targetValue = if (seasonalTint) 1f else 0f,
+      animationSpec = tween(600),
+      label = "seasonal_card_tint",
+    )
+    val snowBorder by animateColorAsState(
+      targetValue = if (seasonalTint) {
+        Color(0xFF9FC3EC).copy(alpha = 0.55f)
+      } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+      },
+      animationSpec = tween(600),
+      label = "seasonal_card_border",
+    )
     Surface(
       modifier = Modifier
         .width(cardWidth)
@@ -2333,9 +2362,22 @@ private fun FloatingTopBarCard(
       color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
       tonalElevation = 0.dp,
       shadowElevation = 0.dp,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
+      border = BorderStroke(1.dp, snowBorder),
     ) {
       Box(Modifier.fillMaxSize()) {
+        Box(
+          Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = snowAlpha }
+            .background(
+              Brush.verticalGradient(
+                listOf(
+                  Color(0xFFBFD7F2).copy(alpha = 0.50f),
+                  Color(0xFFBFD7F2).copy(alpha = 0.10f),
+                ),
+              ),
+            ),
+        )
         Column(
           modifier = Modifier
             .fillMaxSize()
@@ -2848,7 +2890,7 @@ private fun LandscapeLogsShelf(
 
 private fun supportsProgramLogs(programId: String, profile: String?): Boolean {
   return if (profile == null) {
-    programId in setOf("operaproxy", "dnscrypt", "tor", "tgwsproxy")
+    programId in setOf("operaproxy", "dnscrypt", "tor", "tgwsproxy", "urnetwork")
   } else {
     programId in setOf(
       "nfqws",
